@@ -1,0 +1,38 @@
+# AGENTS.md
+
+Browser RTS (WC3-like), vanilla ES modules + vendored Three.js r160. No build step, no framework, no package dependencies.
+
+## Run / verify
+
+- Serve over HTTP (ES modules break on `file://`): `./start.sh` or `python3 -m http.server 8080`.
+- Syntax check: `node --check js/<file>.js` (works for all files; `package.json` has `"type": "module"`).
+- Smoke test: `node smoke.mjs` — headless Playwright; loads the page, starts a match, simulates ~45s, screenshots to `/tmp/opencode/qwencraft_smoke.png`, exits 1 on console/page errors. Also drives REAL mouse/keyboard input: drag-box select, worker construct menu (both races), the full place→auto-build→resume-mining flow, the no-worker placement refusal, abandoned-scaffold + right-click rescue, overlap rejection, training (incl. lumber gating), chop orders, fog-hidden decor, and WC3 edge scrolling (real cursor at all 4 edges/corners with default and rotated camera, over-HUD bottom edge, stop-on-leave, drag-select suppression). It hardcodes a playwright install at `/tmp/opencode/pw/node_modules` and browser at `~/.cache/ms-playwright/chromium_headless_shell-1228/...` (machine-specific; recreate with `npm i playwright` there if missing). Launch args need `--use-gl=swiftshader --enable-unsafe-swiftshader`.
+- Skip the menu and start a match directly: `http://localhost:8080/index.html?race=ash&diff=1` (race: ash|pale, diff: 0–2).
+- `window.G` is exposed for debugging/Playwright probes.
+
+## Architecture
+
+- `js/config.js` is the single source of truth for all balance data (UNITS, BUILDINGS, ABILITIES, DIFFS, RACES). UI/AI/entities reference these exact ids — add content there first.
+- `js/main.js` owns the `G` state object; other modules depend on: `G.me`/`G.enemy`/`G.players`, `G.units/buildings/mines/corpses/projectiles`, `G.grid` (SpatialHash, **rebuilt every frame** — null before a game starts), `G.selected`, `G.mouseWorld`, `G.fogMe`/`G.fogFoe`, `G.BuildingClass`, helpers `G.castAbility/unitNear/corpseNear/spawnCorpse/stopSelected/holdSelected`. `boot()` must stay called at the bottom of main.js.
+- `js/entities.js` (~1700 lines) holds Unit/Building/Mine/Corpse classes, the procedural low-poly model kit, projectiles and `applyDamage`. Death/corpse/hero-respawn/supply-recalc all happen inside these classes (`_finishDeath`, `Building.completeBuilding`), not in main.js.
+- `Unit.radius` is a **getter**, not a property — don't assign to it.
+- Fog: one `FogLayer` per player. `G.fogFoe` (AI vision) is data-only — its mesh **must stay `visible = false`** or its black unexplored overlay covers the player's view. AI reads `G.fogFoe` for honest vision.
+- Hero respawn is driven by `player.heroDead`/`heroRespawnT` (set in `Unit._finishDeath`, counted down in main.js `update`).
+- World coords are `[0..192]×[0..192]`; terrain mesh is centered at (96,96). `G.world` provides `heightAt/cellOf/isBlocked/blockArea/findPath/findOpenNear/baseAnchors/mineSpots/bases`.
+
+## Gotchas
+
+- Three.js r160 uses physical lights: hemisphere/directional intensities must be ~2+, not ~1, or the scene renders nearly black.
+- Sim `dt` is clamped to 0.05s/frame, so under low FPS (headless SwiftShader) game time runs slower than wall time — expected, not a bug.
+- `assets/*.png` files are actually JPEG content (downloaded from Krea); browsers sniff fine — don't "fix" the extensions blindly. All art/audio is optional with graceful fallbacks; missing files only log 404s.
+- `G.rematch` round-trips race/difficulty through URL params using `DIFFS.findIndex(d => d.incomeMul === G.enemy.incomeMul)` — keep incomeMul values unique.
+- Copyright constraint from the project owner: original names/lore only (no Tolkien or WC3 proper nouns, no ripped assets). Generated art came from Krea (`tools.krea.generate_image` / `generate_audio`); poll jobs with `tools.krea.get_job`. Higgsfield (`tools.higgsfield.*`) is used for 3D: Meshy `image_to_3d` (source image via `generate_image_batch` first, GLB result into `assets/models3d/`).
+- Construction is a WORKER action (WC3 rule, owner's decision): build menus live on the worker command card (`RACES.<race>.builds` in config.js), never on buildings. `confirmBuild` assigns exactly the selected workers; NO workers selected → placement is REFUSED (alert, stays in build mode). An abandoned scaffold stays incomplete until workers are assigned (right-click it with workers selected).
+- Lumber economy: `Player.lumber` (starts 0), trees in `G.trees` (built from `G.world.treeSpots`, `TREE_LUMBER` each in config.js). Right-click a tree → `{t:"chop"}` order; trees visibly shrink via `world.setTreeFullness(i, frac)` and are hidden by fog via `world.updateDecorFog(G.fogMe)` (called from `_updateVisibility` + at game start). Units carry `carryKind` ("gold"|"lumber") through the shared `returngold` deposit trip. UNITS/BUILDINGS have optional `lumber` costs, checked in `canTrain`/`enterBuildMode`/`confirmBuild`/AI `placeBuilding`.
+- GLB models are OPTIONAL: `js/models3d.js` registry (`GLB_REGISTRY`, defId → {kind, height|footprint}) points at `assets/models3d/<defId>.glb`; missing files fall back to procedural models silently. The loader auto-normalizes scale (unit height / building footprint), grounds and centers each model. TWO VERSIONS (owner's decision): default loads COMPRESSED GLBs from `assets/models3d/` (textures ≤1024px WebP, ~1–2 MB each); `?models=hq` on the URL loads full-quality originals from `assets/models3d/big/` (~12–17 MB each). `preloadModels3D(onLoaded)` swaps meshes on entities that spawned before a download finished (`Unit.rebuildMesh`/`Building.rebuildMesh`). GLTFLoader is vendored (r160) with its dep at `js/utils/BufferGeometryUtils.js` (relative import from `js/vendor/`).
+- Roster generation pipeline (all 25 models done): Krea `gpt-image-2.6-sunburst` (1:1, 1K, high, approved style template) for source images → Krea `tencent/hunyuan3d-3.1-rapid` (image-to-3D, ~167 CU) for GLBs; Krea caps image jobs at 2 concurrent, 3D allows ≥3. Compression: `@gltf-transform` in `/tmp/opencode/gltf` (`node compress.mjs` — `textureCompress({targetFormat:"webp", resize:[1024,1024], quality:0.72})` + prune/dedup/weld, big/ → root; 371 MB → 30 MB). Higgsfield is out of credits; Krea balance ≈ 1.4k CU after the roster.
+- `G.debugSpawn(defId, x, z, owner)` places any unit instantly for Playwright probes (no queue/supply).
+- `Unit.y` is re-snapped to `world.heightAt` every frame in `Unit.update` — anything that moves a unit's `x/z` (orders, separation, debug teleports) gets terrain-following for free. Wheel zoom is bound on `window`, not the canvas: `#hud > *` children have `pointer-events: auto` and would swallow wheel events aimed at the canvas. Zoom clamp is dist 11–150.
+- Edge scrolling (WC3-style, all 4 edges + corners) is tracked on `window` via `mouse.overWindow` (cleared on document `mouseleave` and window `blur`), works over HUD panels, and is suppressed while a drag-select is being drawn. Pan input is screen-space `(sx, sy)` with sy +1 = screen up: world delta = `sx·(cos yaw, −sin yaw) + sy·(−sin yaw, −cos yaw)` — screen up/forward is `−(sin, cos)` because the camera sits at `target + (sin, cos)·horiz`. Don't reintroduce an inverted `pz` convention (ArrowUp/edge-top panned BACKWARD with the old sign).
+- Players start with 500 gold + 150 lumber (smoke.mjs boot check asserts both).
+- The dev server is `server.py` (no-store caching — heuristic caching once served stale files that looked like code bugs). `start.sh` execs it.

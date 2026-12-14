@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Qwencraft — War for the Ashen Vale</title>
+<link rel="stylesheet" href="css/style.css">
+<script type="importmap">
+{ "imports": { "three": "./js/vendor/three.module.js" } }
+</script>
+</head>
+<body>
+
+<canvas id="game-canvas"></canvas>
+
+<!-- selection box (drag select) -->
+<div id="selbox"></div>
+
+<!-- tooltip -->
+<div id="tooltip" class="hidden"></div>
+
+<!-- ======================= HUD ======================= -->
+<div id="hud" class="hidden">
+
+  <div id="res-bar">
+    <div class="res" id="res-gold" title="Gold">
+      <canvas class="res-icon" data-icon="gold" width="26" height="26"></canvas>
+      <span id="gold-amt">0</span>
+    </div>
+    <div class="res" id="res-wood" title="Lumber — chop trees with workers">
+      <canvas class="res-icon" data-icon="wood" width="26" height="26"></canvas>
+      <span id="wood-amt">0</span>
+    </div>
+    <div class="res" id="res-supply" title="Supply">
+      <canvas class="res-icon" data-icon="supply" width="26" height="26"></canvas>
+      <span id="supply-amt">0 / 0</span>
+    </div>
+  </div>
+
+  <div id="alert-box"></div>
+
+  <div id="bottom-bar">
+    <div id="minimap-frame">
+      <canvas id="minimap" width="216" height="216"></canvas>
+    </div>
+
+    <div id="sel-panel" class="dim">
+      <div id="sel-top">
+        <div id="sel-portrait"></div>
+        <div id="sel-info">
+          <div id="sel-name">—</div>
+          <div id="sel-sub"></div>
+          <div class="bar-row">
+            <div class="bar hp"><div id="sel-hp-fill"></div></div>
+            <span id="sel-hp-text"></span>
+          </div>
+          <div class="bar-row" id="sel-mana-row" style="visibility:hidden">
+            <div class="bar mana"><div id="sel-mana-fill"></div></div>
+          </div>
+        </div>
+      </div>
+      <div id="sel-queue"></div>
+      <div id="sel-hint">Left-drag to select. Right-click to command.</div>
+    </div>
+
+    <div id="cmdd-panel">
+      <div id="cmdd-card"></div>
+    </div>
+  </div>
+
+  <div id="hud-buttons">
+    <button id="btn-pause" class="hud-btn" title="Pause (P)">❚❚</button>
+    <button id="btn-music" class="hud-btn" title="Toggle music">♪</button>
+  </div>
+</div>
+
+<!-- ======================= MAIN MENU ======================= -->
+<div id="screen-menu" class="screen hidden">
+  <div class="menu-inner">
+    <h1 class="game-title">QWENCRAFT</h1>
+    <div class="subtitle">War for the Ashen Vale</div>
+    <div class="menu-buttons">
+      <button id="btn-new" class="menu-btn">New Battle</button>
+      <button id="btn-help" class="menu-btn">Controls</button>
+    </div>
+    <div id="help-panel" class="hidden">
+      <h3>Controls</h3>
+      <table class="controls-table">
+        <tr><td>Left-drag</td><td>Box-select units &amp; buildings</td></tr>
+        <tr><td>Right-click</td><td>Move / attack / harvest gold / chop wood / rally</td></tr>
+        <tr><td>A</td><td>Attack-move, then click</td></tr>
+        <tr><td>S / H</td><td>Stop / Hold position</td></tr>
+        <tr><td>B</td><td>Construction menu (workers selected)</td></tr>
+        <tr><td>Q W E R T Y</td><td>Command card buttons</td></tr>
+        <tr><td>Ctrl+1–5</td><td>Set control group · press to select · double-tap to view</td></tr>
+        <tr><td>Arrow keys / screen edges</td><td>Scroll camera</td></tr>
+        <tr><td>Mouse wheel</td><td>Zoom</td></tr>
+        <tr><td>Middle-drag</td><td>Rotate camera</td></tr>
+        <tr><td>Esc</td><td>Cancel / pause</td></tr>
+      </table>
+    </div>
+    <div class="credit">A browser RTS tribute — all content original.</div>
+  </div>
+</div>
+
+<!-- ======================= RACE SELECT ======================= -->
+<div id="screen-race" class="screen hidden">
+  <div class="race-inner">
+    <h2>Choose Your Banner</h2>
+    <div class="race-cards">
+      <div class="race-card" data-race="ash">
+        <img class="crest" src="assets/crest_ash.png" alt="" onerror="this.style.display='none';this.nextElementSibling.style.display='block'">
+        <div class="race-crest-fallback ash-fb" style="display:none">᚛ᚇᚐ᚜</div>
+        <h3>The Ashclan</h3>
+        <div class="tagline">Iron, hunger, and the pack.</div>
+        <p>Savage orc warbands of the ember valleys. Quick blades, faster wolves, and trolls that hit like rockfalls. They attack early and often.</p>
+      </div>
+      <div class="race-card" data-race="pale">
+        <img class="crest" src="assets/crest_pale.png" alt="" onerror="this.style.display='none';this.nextElementSibling.style.display='block'">
+        <div class="race-crest-fallback pale-fb" style="display:none">🕊</div>
+        <h3>The Grey Pale</h3>
+        <div class="tagline">What grief refuses to rot.</div>
+        <p>The undying march of the barrow fields. Their dead rise again beside them, and every fallen soldier of either side may yet stand and fight.</p>
+      </div>
+    </div>
+    <div class="diff-row">
+      <span class="diff-label">Foe:</span>
+      <button class="diff-btn" data-diff="0">Squire</button>
+      <button class="diff-btn picked" data-diff="1">Warlord</button>
+      <button class="diff-btn" data-diff="2">Butcher</button>
+    </div>
+    <div class="menu-buttons">
+      <button id="btn-attack" class="menu-btn gold">To War</button>
+      <button id="btn-race-back" class="menu-btn">Back</button>
+    </div>
+  </div>
+</div>
+
+<!-- ======================= PAUSE ======================= -->
+<div id="screen-pause" class="screen hidden">
+  <div class="pause-inner">
+    <h2>Paused</h2>
+    <div class="menu-buttons">
+      <button id="btn-resume" class="menu-btn">Resume</button>
+      <button id="btn-restart" class="menu-btn">Restart</button>
+      <button id="btn-mainmenu" class="menu-btn">Main Menu</button>
+    </div>
+  </div>
+</div>
+
+<!-- ======================= GAME OVER ======================= -->
+<div id="screen-over" class="screen hidden">
+  <div class="over-inner">
+    <h1 id="over-title">VICTORY</h1>
+    <div id="over-text"></div>
+    <div id="over-stats"></div>
+    <div class="menu-buttons">
+      <button id="btn-rematch" class="menu-btn gold">Rematch</button>
+      <button id="btn-menu2" class="menu-btn">Main Menu</button>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="js/main.js"></script>
+<script type="module">
+  // paint the resource icons (procedural, same painter as the command card)
+  import { drawIcon } from "./js/icons.js";
+  for (const cv of document.querySelectorAll("canvas.res-icon")) {
+    drawIcon(cv.getContext("2d"), cv.dataset.icon, 26);
+  }
+</script>
+</body>
+</html>
